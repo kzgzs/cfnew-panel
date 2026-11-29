@@ -1,0 +1,47 @@
+name: 从 cfnew-panel 同步源码
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
+permissions:
+  contents: write
+jobs:
+  sync-panel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 下载上游源码
+        run: |
+          curl -fsSL https://codeload.github.com/byJoey/cfnew-panel/zip/refs/heads/main -o /tmp/upstream.zip
+          mkdir -p /tmp/upstream
+          unzip -q /tmp/upstream.zip -d /tmp/upstream
+      - name: 覆盖源码并保留本工作流
+        run: |
+          UP=$(find /tmp/upstream -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          mkdir -p /tmp/keep
+          cp .github/workflows/sync-from-cfnew-panel.yml /tmp/keep/
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -a "$UP"/. .
+          mkdir -p .github/workflows
+          cp /tmp/keep/sync-from-cfnew-panel.yml .github/workflows/
+      - name: 提交并推送更改
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "没有变更需要提交"
+          else
+            SHA=$(git ls-remote https://github.com/byJoey/cfnew-panel.git refs/heads/main | cut -f1)
+            git commit -m "自动同步: 更新面板源码到 upstream ${SHA:0:7}"
+            git push
+            echo "已提交并推送更新"
+          fi
+      - name: 输出摘要
+        run: |
+          echo "## 面板同步结果" >> $GITHUB_STEP_SUMMARY
+          echo "- 上游仓库: byJoey/cfnew-panel (main)" >> $GITHUB_STEP_SUMMARY
+          echo "- 触发方式: 定时每6小时 / 手动" >> $GITHUB_STEP_SUMMARY
